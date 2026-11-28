@@ -15,6 +15,12 @@ export const TITLE = "Session title";
 export const DEFAULT_LIMIT = 50;
 const SNIPPET_WIDTH = 150;
 const COLUMN_CAP = 40;
+/**
+ * Cells omp's selector draws before each item label but not before the title lines: the cursor and a
+ * space (`Y_` in omp 19.2.1 `packages/tui/src/term/painters/picker.ts`: `${nav.cursor} ` or two
+ * spaces) after one leading space, so ` > ` or three spaces (checked live in a tmux pane).
+ */
+export const SELECT_PREFIX = 3;
 
 export interface Unit {
 	location: string;
@@ -359,19 +365,39 @@ export interface Item {
 }
 
 /**
- * Picker rows: `head` names the columns; each label is `i. ` and the row's columns padded to line up
- * (padding capped at COLUMN_CAP, longer values overflow) and its description is the note. Values are
- * escaped with `cell` so they show literally; padding stays outside it. The number keeps labels unique
- * and gives `1.`-`9.` the selector's digit quick-pick.
+ * Cut `text` to at most `cap` display cells (`Bun.stringWidth`), ending with `…` when cut. Whole
+ * graphemes only, so no surrogate pair, combining mark or emoji sequence is split.
+ */
+export function truncate(text: string, cap: number): string {
+	if (Bun.stringWidth(text) <= cap) return text;
+	let out = "";
+	let width = 0;
+	for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+		const w = Bun.stringWidth(segment);
+		if (width + w > cap - 1) break;
+		out += segment;
+		width += w;
+	}
+	return `${out}…`;
+}
+
+/**
+ * Picker rows: `head` names the columns; each label is `i. ` and the row's columns padded to line up.
+ * Values wider than COLUMN_CAP are truncated with `…`, so they never push later columns. The head is
+ * indented by SELECT_PREFIX more than the labels, since the selector draws that prefix before labels
+ * only. Values are escaped with `cell` after truncation so they show literally; padding stays outside
+ * it. The number keeps labels unique and gives `1.`-`9.` the selector's digit quick-pick.
  */
 export function layout(rows: Row[], mode: Mode): { head: string; items: Item[] } {
 	const full = mode === "full";
 	const names = ["Session", "Project", "Title", "Date (UTC)", ...(full ? ["Location"] : [])];
 	const table = rows.map(r =>
-		[r.session, r.project, r.title, formatDate(r.at), ...(full ? [r.location] : [])].map(flat),
+		[r.session, r.project, r.title, formatDate(r.at), ...(full ? [r.location] : [])].map(v =>
+			truncate(flat(v), COLUMN_CAP),
+		),
 	);
 	const widths = names.map((name, c) =>
-		Math.min(COLUMN_CAP, Math.max(Bun.stringWidth(name), ...table.map(t => Bun.stringWidth(t[c])))),
+		Math.max(Bun.stringWidth(name), ...table.map(t => Bun.stringWidth(t[c]))),
 	);
 	const line = (cells: string[], esc: (text: string) => string) =>
 		cells
@@ -379,7 +405,7 @@ export function layout(rows: Row[], mode: Mode): { head: string; items: Item[] }
 			.join("  ");
 	const number = String(rows.length).length + 2;
 	return {
-		head: `${" ".repeat(number)}${line(names, flat)}  · Note below`,
+		head: `${" ".repeat(SELECT_PREFIX + number)}${line(names, flat)}  · Note below`,
 		items: table.map((cells, i) => ({
 			label: `${i + 1}.`.padEnd(number) + line(cells, cell),
 			description: cell(rows[i].note),

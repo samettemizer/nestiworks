@@ -15,11 +15,13 @@ import searchArchive, {
 	parseArgs,
 	REPLY,
 	type Row,
+	SELECT_PREFIX,
 	scanSession,
 	search,
 	THINKING,
 	TITLE,
 	tilde,
+	truncate,
 	TOOL_RESULT_LINE,
 	USER,
 } from "../src/search-archive";
@@ -351,11 +353,11 @@ const row: Row = {
 
 test("layout: header, column order, padding, literal escaping", () => {
 	expect(layout([row], "archive")).toEqual({
-		head: "   Session        Project  Title    Date (UTC)  · Note below",
+		head: "      Session        Project  Title    Date (UTC)  · Note below",
 		items: [{ label: "1. 01aaaaaa\\-0001  \\~\\/www\\/x  a \\| b c  11\\-20 10\\:01", description: "x\\|y z" }],
 	});
 	expect(layout([row], "full")).toEqual({
-		head: "   Session        Project  Title    Date (UTC)   Location  · Note below",
+		head: "      Session        Project  Title    Date (UTC)   Location  · Note below",
 		items: [
 			{
 				label: "1. 01aaaaaa\\-0001  \\~\\/www\\/x  a \\| b c  11\\-20 10\\:01  Tool output (bash)",
@@ -363,15 +365,13 @@ test("layout: header, column order, padding, literal escaping", () => {
 			},
 		],
 	});
-	// Ten rows: numbers padded after the dot (`1. ` keeps digit quick-pick); padding capped at 40 columns.
+	// Ten rows: numbers padded after the dot (`1. ` keeps digit quick-pick); values cut at 40 columns.
 	const rows = Array.from({ length: 10 }, (_, i) => ({ ...row, title: i === 9 ? "t".repeat(60) : "short" }));
-	const { head, items } = layout(rows, "archive");
+	const { items } = layout(rows, "archive");
 	expect(items[0].label).toStartWith("1.  01aaaaaa\\-0001");
 	expect(items[9].label).toStartWith("10. 01aaaaaa\\-0001");
 	expect(items[0].label).toBe(`1.  01aaaaaa\\-0001  \\~\\/www\\/x  short${" ".repeat(35)}  11\\-20 10\\:01`);
-	expect(items[9].label).toBe(`10. 01aaaaaa\\-0001  \\~\\/www\\/x  ${"t".repeat(60)}  11\\-20 10\\:01`);
-	// Padding is measured on the literal text, so columns line up once the escapes render.
-	expect(head.indexOf("Date")).toBe(4 + decodeInline(items[0].label.slice(4)).indexOf("11-20"));
+	expect(items[9].label).toBe(`10. 01aaaaaa\\-0001  \\~\\/www\\/x  ${"t".repeat(39)}…  11\\-20 10\\:01`);
 	expect(flat("  a\r\n\tb | c  ")).toBe("a b | c");
 	expect(cell("  a\r\n\tb | c  ")).toBe("a b \\| c");
 	expect(cell("a\\|b")).toBe("a\\\\\\|b");
@@ -382,6 +382,56 @@ test("layout: header, column order, padding, literal escaping", () => {
 	expect(tilde(join(homedir(), "www", "x"))).toBe("~/www/x");
 	expect(tilde(homedir())).toBe("~");
 	expect(tilde("/srv/x")).toBe("/srv/x");
+});
+
+/** Rendered column where `text` starts in the title lines (drawn as-is). */
+function headColumn(head: string, text: string): number {
+	return Bun.stringWidth(head.slice(0, head.indexOf(text)));
+}
+/** Rendered column where `text` starts in an item: the selector draws SELECT_PREFIX cells first. */
+function labelColumn(label: string, text: string): number {
+	const number = label.match(/^\d+\. +/)?.[0] ?? "";
+	const shown = number + decodeInline(label.slice(number.length));
+	return SELECT_PREFIX + Bun.stringWidth(shown.slice(0, shown.indexOf(text)));
+}
+
+test("layout: every header name starts where its values render, past overflowing values", () => {
+	const at = Date.parse("2026-11-20T10:01:00Z");
+	for (const count of [3, 12]) {
+		const rows: Row[] = Array.from({ length: count }, (_, i) => ({
+			...row,
+			session: `01aaaaaa-${String(i).padStart(4, "0")}`,
+			title: i === 1 ? "☁GCLOUD: Install gcloud and Find Project ID, a long one" : `t${i}`,
+			location: i === 2 ? "L".repeat(50) : "Tool call (bash)",
+			at,
+		}));
+		const { head, items } = layout(rows, "full");
+		for (const item of items) {
+			expect(labelColumn(item.label, "01aaaaaa")).toBe(headColumn(head, "Session"));
+			expect(labelColumn(item.label, "~/www/x")).toBe(headColumn(head, "Project"));
+			expect(labelColumn(item.label, "11-20")).toBe(headColumn(head, "Date"));
+		}
+		expect(labelColumn(items[1].label, "☁")).toBe(headColumn(head, "Title"));
+		expect(labelColumn(items[2].label, "LLL")).toBe(headColumn(head, "Location"));
+		expect(items[1].label).toContain("☁GCLOUD\\: Install gcloud and Find Projec…  11\\-20");
+	}
+});
+
+test("truncate: cuts by display width with an ellipsis, never inside a grapheme", () => {
+	expect(truncate("short", 40)).toBe("short");
+	expect(truncate("x".repeat(40), 40)).toBe("x".repeat(40));
+	expect(truncate("x".repeat(41), 40)).toBe(`${"x".repeat(39)}…`);
+	expect(truncate("☁GCLOUD: Install gcloud and Find Project ID", 40)).toBe("☁GCLOUD: Install gcloud and Find Projec…");
+	// Wide chars: a 2-cell char that would cross the cap is dropped whole.
+	expect(truncate("漢字漢字漢字", 6)).toBe("漢字…");
+	// Surrogate pairs and ZWJ sequences stay whole.
+	const family = "👨‍👩‍👧";
+	const cut = truncate(`a${family}${family}${family}`, 4);
+	expect(cut).toBe(`a${family}…`);
+	expect(cut.isWellFormed()).toBe(true);
+	// Escaping applies after truncation: no dangling backslash at the cut.
+	const { items } = layout([{ ...row, title: `${"t".repeat(38)}|tail` }], "archive");
+	expect(items[0].label).toContain(`${"t".repeat(38)}\\|…`);
 });
 
 /**
@@ -551,7 +601,7 @@ test("commands: bare only; the dialog query opens the picker, which resumes the 
 		expect(tui.selects).toHaveLength(1);
 		expect(tui.selects[0].title).toEqual([
 			'3 results for "gcloud logging" · scope: this project (/proj/a)',
-			"   Session        Project  Title            Date (UTC)  · Note below",
+			"      Session        Project  Title            Date (UTC)  · Note below",
 		]);
 		expect(sessions(tui)).toEqual(["1. 01dddddd\\-0003", "2. 01aaaaaa\\-0001", "3. 01aaaaaa\\-0001"]);
 		expect(tui.selects[0].items[0].description).toBe("Cloud Logging \\+ gcloud");
@@ -592,7 +642,7 @@ test("commands: bare only; the dialog query opens the picker, which resumes the 
 		expect(limit.selects[0].title).toEqual([
 			'2 results for "gcloud logging" · scope: all projects',
 			"Showing the first 2 results; use --limit N for more.",
-			"   Session        Project  Title  Date (UTC)   Location  · Note below",
+			"      Session        Project  Title  Date (UTC)   Location  · Note below",
 		]);
 
 		// Dialog dismissed or left empty (bare or whitespace-only command): nothing at all.
