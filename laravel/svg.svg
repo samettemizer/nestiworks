@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1671 941" width="1671" height="941" role="img" aria-label="Introduction to Nesti {Works}">
+  <title>Introduction to Nesti {Works}</title>
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="150%" height="150%">
+      <feDropShadow dx="6" dy="8" stdDeviation="7" flood-color="#000" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  <rect x="2" y="2" width="1667" height="937" fill="#f7f7f7" stroke="#dcdcdc" stroke-width="4"/>
+  <g font-family="Rubik, 'Arial Black', Arial, Helvetica, sans-serif" font-weight="900" text-anchor="middle" fill="#222">
+    <text x="835.5" y="237" font-size="108" textLength="950" lengthAdjust="spacingAndGlyphs">INTRODUCTION TO</text>
+    <text x="835.5" y="392" font-size="130" textLength="1000" lengthAdjust="spacingAndGlyphs">NESTI <tspan fill="#a8ec50">{</tspan>WORKS<tspan fill="#a8ec50">}</tspan></text>
+  </g>
+  <circle cx="835.5" cy="640" r="142" fill="#c4f67a" stroke="#222" stroke-width="5" filter="url(#shadow)"/>
+  <polygon points="793,573 909,637 793,703" fill="#fff" stroke="#222" stroke-width="5" stroke-linejoin="round"/>
+</svg>

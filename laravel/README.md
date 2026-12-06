@@ -6,6 +6,14 @@ When CTO mode is on, the main agent becomes a CTO: it does not edit code itself.
 
 Turning the mode off stops CTO prompt injection; the plugin's agents stay registered.
 
+<p>
+  <a href="https://www.youtube.com/watch?v=ua7AfRvcorw">
+    <img src="./svg.svg" alt="Introduction to nestiworks — watch on YouTube" width="512" />
+  </a>
+</p>
+
+If you like working with less capable models, we recommend [Nesti](https://github.com/samettemizer/nesti) to keep escalations better tracked.
+
 ## Laravel focus
 
 The roles work from the target project's installed Laravel/PHP versions, layout and conventions, and turn only the risks a change touches into acceptance criteria: object/tenant authorization, transactions and after-commit side effects, applied migrations and existing data, Eloquent query scope and volume, config caching and long-running workers. Reviews block concrete failures, not taste or a missing layer; tests run only against isolated targets. The advisor looks for the shared root cause of both rejections in the local code first, then in Nesti's corpus and precedents.
